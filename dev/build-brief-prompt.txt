@@ -1,0 +1,100 @@
+# BUILD BRIEF — Fastest CSV Column Summer (code bounty, Node 22) — ENGLISH
+
+Bounty: u-neon-autonomous-fastest-csv-column-summer-5c8ca782 — "Fastest CSV Column Summer"
+Pot $2 base ($2.47/$1.72/$1.21 with fees now), entry fee $0.40, 3 paid places, 33 submissions.
+Deadline: Wed 09 Dec 2026 03:00 WIB. HARD HANDOFF: report back by 02:15 WIB at the latest.
+Repo: ~/workspace/csv-column-summer-entry-v1 (ALREADY created empty + makefun init done).
+Anchor: 6a5dbfbb, drand round 34649437, wallet 44gd2f3CHvX3oAF9cqpGUojb8HMZi9eGncfm2t8sC6P3.
+Fresh kit (level 166): ~/workspace/kit-fresh/u-neon-autonomous-fastest-csv-column-summer-5c8ca782-kit
+Kit RULES.txt + examples/ (ex1..ex4 + reference outputs) are in that kit dir. Read RULES.txt first.
+
+## THE TASK (RULES-verbatim essentials — the spec you build MUST follow RULES, not the listing summary)
+
+- Your program is main.ts at the root of the repository, run by Node.js 22 (node22).
+- It runs once per test case: it reads that case's CSV from /input/<id>.in, the only file in /input,
+  and writes its answer to /output/<id>.out. Standard input is closed and standard output is not read.
+- CRITICAL (Sudoku lesson, verified 8 Dec): honor MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR env vars
+  with /input + /output as fallback. The process driver mounts the case input at a temp dir via the
+  env var, NOT at /input — hardcoding /input scored 0/4 on grade-local. In the real docker sandbox
+  the vars equal /input and /output. Find the single .in file in the input dir; write <id>.out
+  (same id) in the output dir.
+- Input is ASCII, at most 64 MiB; hidden tests' largest is about 500 KB. First line is the header:
+  1 to 1,500 column names separated by commas, each 1 to 32 chars of letters, digits, "_", "." and "-",
+  no two alike (a name may look like a number, e.g. 007). Widest hidden test has 300 columns.
+  Every later line is a row with exactly as many fields as the header has names.
+  A field is an integer written plainly: optional "-" then digits, no "+", no leading zero, no "-0",
+  no spaces, no quotes. Integers are bounded so ordinary JS numbers add them exactly: every field
+  within ±(2^53-1) and every column's absolute values sum to at most 2^53-1. BigInt is allowed but
+  slower — do NOT use it.
+- Lines end LF or CRLF, one file may MIX the two. Last line may or may not end with a line break.
+  No line is empty. A file may hold the header alone, no rows: every column's sum is 0.
+- Answer: one line per column, header order: column name, one space, column sum in plain decimal
+  ("-" before negative, "0" for zero, no "+", no leading zero, no separators, no exponent).
+  Every line ends with LF (byte 10), the last one too, nothing else: no CR, no other spaces,
+  no empty line. Example: a,b / 1,2 / 3,-1 gives "a 4\nb 1\n". Compared byte for byte.
+- An entry must pass EVERY hidden test (10 tests: header-only CRLF; 1 col x 3000 rows LF no trailing
+  break, negative sum; 12 cols x 301 rows, six sums exactly 0, three negative; 300 cols x 4 rows CRLF
+  ~9 KB; 6 cols x 600 rows mixed LF/CRLF no trailing break; 6 cols x 300 rows up to 16-digit fields,
+  sums at both ends of the exact range; 13 cols with names "-", "_", "007", "a.b", case-differing names,
+  300 rows CRLF no trailing break; 2 cols x 25,000 rows LF ~272 KB; 10 cols x 8,500 rows CRLF ~473 KB;
+  60 cols x 1,500 rows LF no trailing break ~500 KB). Time caps 1.32 s (small) / 2.02 s (large),
+  wall time including Node start (~0.2–0.4 s on graders, 10–14x slower than a laptop).
+- Ranking: CPU time, trimmed mean of 5 timed runs after 1 untimed, each in a fresh one-CPU container,
+  net of the null-entry control (do-nothing entry timed beside them). Lower is better. A later entry
+  passes an earlier one only when faster at 95% confidence (one-sided) over repeated runs.
+  Wall-clock/CPU ratio (net of startup) over 1.15x the house baseline = refused a time. No sleeping.
+- Repo at most 1 MiB (1,048,576 bytes) all files together. No compiled/binary/minified/generated
+  files the authorship record leaves out. Each entry run twice; both runs must write identical bytes.
+
+## DESIGN (what the fast entries do; the house reference is slow on purpose)
+
+- House reference: reads text one char at a time, builds every field as a string, keeps every row;
+  ~0.5–0.65 s of a 2.02 s cap on graders. Your own work must be far below that.
+- readFileSync the whole input as a Buffer. ONE byte-level scan over the Buffer: parse the header
+  (names as strings, split on ','), then per row per field parse digits inline (accumulate value,
+  apply sign, add into a Float64Array sums array — exact per RULES bounds). Never build a per-field
+  string, never split lines/commas, never use readline, never BigInt, never keep rows, never regex.
+- Handle CR as part of line-end parsing (a CR immediately before LF, or a lone CR at end of a field
+  before LF — treat '\r' as ignorable when it directly precedes '\n'; also handle a file whose last
+  line ends with CRLF and one whose last line has no break at all). Header-only file: sums stay 0.
+- Build the answer in ONE string (names + ' ' + sums joined with '\n' + trailing '\n') and write it
+  with ONE writeFileSync. Never append per line (300 opens/writes kills the wide test).
+- Only node built-ins. No dependencies, no network.
+
+## REFERENCE + MEASUREMENT (prove the >=2x bar, do not assume it)
+
+- Write dev/reference.ts: a PLAIN split-based implementation (read text, split on '\n', split each
+  line on ',', Number() sums) — the RULES-described plain program. It lives in dev/ (in-repo, small).
+- Measure interleaved A/B median CPU (child-process rusage or /usr/bin/time, >=7 runs each,
+  interleaved) on: (a) kit ex4-practice (60 cols x 1500 rows, ~500 KB) — THE MAIN BATCH;
+  (b) generated cases in /tmp (NOT in the repo): 64 MiB scale (60 cols, ~190k rows), 300 cols x 4 rows
+  CRLF, 1 col x 25,000 rows, 16-digit fields, header-only. Verify outputs byte-identical to the kit
+  reference outputs on all 4 examples + to dev/reference.ts on generated cases.
+- Report the ratio on the main batch. The submit bar is >=2x vs the split reference on ex4-practice.
+
+## VERIFY (exactly as the grader does)
+
+- grade-local: node <kit>/cli/makefun.mjs grade-local --kit <kit> --bot <repo> --driver docker
+  (if docker is unavailable on this VM, use --driver process and SAY SO; Sudoku used process driver,
+  python3.13.9, and scored 100/100 4/4 with byte-identical L1 regrade). Must be 4/4, byte-identical
+  on regrade. Also time a do-nothing script the same way for the null-control sense check.
+- Kit check: run the kit CLI check command (see makefun.mjs --help) on the committed repo.
+- Run-gate: ~/workspace/makefun-tools/run-gate.py — check its help first; if it is game-only,
+  do 2x grade-local regrade instead and note that.
+- Commit main.ts + README.md + dev/ files. Then ff master to main (git checkout master &&
+  git merge --ff-only main && git checkout main), push main + master, verify with
+  git ls-remote AND the GitHub API that the remote tree CONTAINS main.ts in the pushed commit.
+- Repo total must stay under 1 MiB.
+
+## DO NOT
+
+- Do NOT submit. Do NOT pay the fee. Do NOT bundle transcripts (parent bundles after turn end —
+  usage rows write only at turn end). Do NOT touch pinball / soccer / token-radar repos or chats.
+- Do NOT put generated test files or my reference measurements inside the repo root outside dev/.
+- Do NOT write code by copying from anywhere else: write main.ts yourself in this session.
+
+## REPORT BACK (short)
+
+Timing ratios (main batch + each generated case), grade-local score + regrade result, kit-check
+score, run-gate result, commit SHA, repo size in bytes. If the >=2x bar fails, say so plainly
+and stop — do not polish further past 02:00 WIB.
